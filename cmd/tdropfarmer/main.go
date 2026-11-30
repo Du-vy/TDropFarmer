@@ -129,6 +129,7 @@ func importTokenCommand(ctx context.Context, logger *slog.Logger, tokenStore sto
 			return nil
 		}
 
+		fmt.Fprintln(os.Stdout, "Recommended: run this on your PC/host, then copy data/token.json to the server.")
 		fmt.Fprintln(os.Stdout, "Open this URL while signed in to Twitch:")
 		fmt.Fprintln(os.Stdout, "   "+auth.AuthorizeURL())
 		fmt.Fprintln(os.Stdout, "Twitch redirects to https://www.twitch.tv/#access_token=...")

@@ -38,14 +38,23 @@ The easiest way to run TDropFarmer is via Docker Compose.
      "username": "your_twitch_username"
    }
    ```
-3. Import your Twitch token:
+3. Generate the token on your PC/host, not on the VPS. From a local build:
+   ```sh
+   ./tdropfarmer login --config ./config.json
+   ```
+   Or, if you prefer using Docker on your PC:
    ```sh
    docker compose run --rm -it tdropfarmer login --config /app/config.json
    ```
    Open the printed URL while signed in to Twitch. After Twitch redirects, copy the full address
-   (it contains `#access_token=...`) and paste it into the terminal. For non-interactive setups,
-   pass it directly with `--token`.
-4. Start the application:
+   (it contains `#access_token=...`) and paste it into the terminal. This writes `data/token.json`.
+4. Copy the generated token to the server:
+   ```sh
+   scp data/token.json user@vps:/path/to/TDropFarmer/data/token.json
+   ```
+   With Portainer, upload `token.json` to the stack's `./data` folder or to the container's
+   `/app/data` volume. You do not need to send input to the container.
+5. Start the application:
    ```sh
    docker compose up -d
    ```
@@ -100,13 +109,26 @@ disabled that grant for this client around October 2026; `oauth2/device` now ret
 `invalid client`. The TV client still supports device-code but cannot read campaigns, so
 the Android token has to be imported through the implicit grant below.
 
-`login` prints the implicit-grant URL. Open it while signed in to Twitch, copy the full
-redirect address (it contains `#access_token=...`) and paste it into the terminal. If the
-address bar no longer shows it, open your browser history and copy it from there.
+The recommended flow is to generate the token on your PC/host and copy the resulting
+`data/token.json` to the server. This avoids interactive input inside Docker or Portainer.
 
-```sh
-./tdropfarmer login --config ./config.json
-```
+1. On your PC/host, run:
+   ```sh
+   ./tdropfarmer login --config ./config.json
+   ```
+   Or, using Docker on your PC:
+   ```sh
+   docker compose run --rm -it tdropfarmer login --config /app/config.json
+   ```
+2. Open the printed URL while signed in to Twitch. After Twitch redirects, copy the full
+   address (it contains `#access_token=...`) and paste it into the terminal. If the address
+   bar no longer shows it, copy it from your browser history.
+3. Copy the generated `data/token.json` to the server:
+   ```sh
+   scp data/token.json user@vps:/path/to/TDropFarmer/data/token.json
+   ```
+   With Portainer, upload `token.json` to the stack's `./data` directory or to the
+   container's `/app/data` volume.
 
 Non-interactive alternative:
 
@@ -114,8 +136,8 @@ Non-interactive alternative:
 ./tdropfarmer login --config ./config.json --token 'https://www.twitch.tv/#access_token=...&scope=&token_type=bearer'
 ```
 
-If `run` starts without a token, it prints the same login URL and instructions and exits,
-so the container logs show exactly what to do.
+If `run` starts without a token, it prints these instructions and exits, so the container
+logs show what to do. No input is needed inside the container.
 
 The token is stored in `data/token.json`. It grants broad access to the Twitch account, so
 keep that file private. To revoke it, send the token to
