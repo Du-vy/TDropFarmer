@@ -95,6 +95,11 @@ Since September 2026 Twitch only returns the drop campaign directory to its Andr
 client (`kd1unb4b3q4t58fwlpcbzcbnm76a8fp`). Device-flow tokens from the TV or web clients
 receive an empty campaign list, so the farmer uses the Android app token exclusively.
 
+The Android client used to support device-code login (`twitch.tv/activate`), but Twitch
+disabled that grant for this client around October 2026; `oauth2/device` now returns
+`invalid client`. The TV client still supports device-code but cannot read campaigns, so
+the Android token has to be imported through the implicit grant below.
+
 `login` prints the implicit-grant URL. Open it while signed in to Twitch, copy the full
 redirect address (it contains `#access_token=...`) and paste it into the terminal. If the
 address bar no longer shows it, open your browser history and copy it from there.

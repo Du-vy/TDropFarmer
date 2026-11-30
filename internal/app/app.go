@@ -557,7 +557,8 @@ func (a *App) Run(ctx context.Context) error {
 
 func twitchLoginHint() string {
 	return fmt.Sprintf(
-		"Open this URL while signed in to Twitch:\n  %s\n\n"+
+		"Twitch disabled the activation-code flow for the Android client.\n"+
+			"Open this URL while signed in to Twitch:\n  %s\n\n"+
 			"Copy the redirected URL (it contains #access_token=...) and run:\n"+
 			"  tdropfarmer login --token \"<redirected URL>\"\n\n"+
 			"Docker: docker compose run --rm -it tdropfarmer login --config /app/config.json",
