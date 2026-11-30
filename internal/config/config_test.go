@@ -15,7 +15,6 @@ func TestLoadExampleConfig(t *testing.T) {
 func TestDefaultsAndNormalize(t *testing.T) {
 	cfg := Config{
 		Account: AccountConfig{Username: " My_Twitch_User "},
-		Auth:    AuthConfig{ClientID: "example-client-id"},
 		Streamers: []StreamerConfig{
 			{Login: " Streamer_One "},
 		},
@@ -44,31 +43,9 @@ func TestDefaultsAndNormalize(t *testing.T) {
 	}
 }
 
-func TestAuthFallbackDefaults(t *testing.T) {
-	cfg := Config{
-		Account: AccountConfig{Username: "my_user"},
-	}
-
-	ApplyDefaults(&cfg)
-	Normalize(&cfg)
-
-	if err := Validate(cfg); err != nil {
-		t.Fatalf("Validate failed with default TV auth credentials: %v", err)
-	}
-
-	if cfg.Auth.ClientID != "ue6666qo983tsx6so1t0vnawi233wa" {
-		t.Fatalf("expected ClientID 'ue6666qo983tsx6so1t0vnawi233wa', got %q", cfg.Auth.ClientID)
-	}
-
-	if len(cfg.Auth.Scopes) == 0 {
-		t.Fatalf("expected default scopes to be populated")
-	}
-}
-
 func TestValidateProxyURL(t *testing.T) {
 	base := Config{
 		Account: AccountConfig{Username: "my_user"},
-		Auth:    AuthConfig{ClientID: "example-client-id"},
 		Watch:   WatchConfig{TickSeconds: 20},
 		Storage: StorageConfig{Path: "./data"},
 		Logging: LoggingConfig{Level: "info", Format: "text"},
@@ -108,7 +85,6 @@ func TestNormalizeTrimsProxyURL(t *testing.T) {
 func TestValidateAuxiliaryWatchLease(t *testing.T) {
 	cfg := Config{
 		Account: AccountConfig{Username: "my_user"},
-		Auth:    AuthConfig{ClientID: "example-client-id"},
 		Watch: WatchConfig{
 			TickSeconds:           20,
 			AuxiliaryWatch:        true,

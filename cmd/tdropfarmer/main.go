@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -8,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/Du-vy/TDropFarmer/internal/app"
@@ -84,6 +86,7 @@ func loginCommand(args []string) error {
 	fs := flag.NewFlagSet("login", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	configPath := fs.String("config", "./config.json", "path to JSON config")
+	tokenInput := fs.String("token", "", "access token or redirected URL to import")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -102,34 +105,49 @@ func loginCommand(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	tokenStore := store.NewTokenStore(cfg.Storage.Path)
-	flow := auth.DeviceFlow{
-		ClientID:          cfg.Auth.ClientID,
-		FallbackClientIDs: []string{auth.LegacyClientID},
-		Scopes:            cfg.Auth.Scopes,
-		Store:             tokenStore,
+	return importTokenCommand(ctx, logSetup.Logger, store.NewTokenStore(cfg.Storage.Path), *tokenInput)
+}
+
+// importTokenCommand imports a token from Twitch's Android app implicit grant.
+// Twitch only exposes the drop campaign directory to that client.
+func importTokenCommand(ctx context.Context, logger *slog.Logger, tokenStore store.TokenStore, tokenInput string) error {
+	client := auth.Client{Store: tokenStore}
+
+	if strings.TrimSpace(tokenInput) == "" {
+		if _, validation, err := client.ValidToken(ctx); err == nil {
+			logger.Info("existing token is valid",
+				slog.String("login", validation.Login),
+				slog.String("user_id", validation.UserID),
+			)
+			return nil
+		}
+
+		fmt.Fprintln(os.Stdout, "Open this URL while signed in to Twitch:")
+		fmt.Fprintln(os.Stdout, "   "+auth.AuthorizeURL())
+		fmt.Fprintln(os.Stdout, "Twitch redirects to https://www.twitch.tv/#access_token=...")
+		fmt.Fprintln(os.Stdout, "Copy the full redirected URL (or just the token) and paste it below.")
+		fmt.Fprintln(os.Stdout, "If the address bar no longer shows it, open your browser history and copy it from there.")
+		fmt.Fprint(os.Stdout, "Access token or redirect URL: ")
+
+		scanner := bufio.NewScanner(os.Stdin)
+		if !scanner.Scan() {
+			if err := scanner.Err(); err != nil {
+				return fmt.Errorf("read access token: %w", err)
+			}
+			return fmt.Errorf("access token is required")
+		}
+		tokenInput = scanner.Text()
 	}
 
-	if _, validation, err := flow.ValidToken(ctx); err == nil {
-		logSetup.Logger.Info("existing token is valid",
-			slog.String("login", validation.Login),
-			slog.String("user_id", validation.UserID),
-			slog.Int("expires_in", validation.ExpiresIn),
-		)
-		return nil
-	} else if !errors.Is(err, store.ErrTokenNotFound) {
-		logSetup.Logger.Warn("existing token could not be used; starting device login", slog.String("error", err.Error()))
-	}
-
-	token, err := flow.Login(ctx, func(prompt auth.DevicePrompt) {
-		fmt.Fprintf(os.Stdout, "Open %s and enter code %s\n", prompt.VerificationURI, prompt.UserCode)
-		fmt.Fprintf(os.Stdout, "Code expires in %s\n", prompt.ExpiresIn.Round(0))
-	})
+	token, validation, err := client.ImportToken(ctx, tokenInput)
 	if err != nil {
 		return err
 	}
-
-	logSetup.Logger.Info("login completed", slog.Time("expires_at", token.ExpiresAt))
+	logger.Info("login completed",
+		slog.String("login", validation.Login),
+		slog.String("user_id", validation.UserID),
+		slog.String("client_id", token.ClientID),
+	)
 	return nil
 }
 

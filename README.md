@@ -11,7 +11,7 @@ Designed for performance and safety, it runs as a native CLI binary or within a 
 - **Automated Drops Farming**: Dynamically tracks active campaigns, watches the most relevant live streams, and advances progress.
 - **Channel Points Claiming**: Automatically claims periodic channel point bonuses (bonuses, click-to-claims) for watched streams.
 - **Priority-Based Farming**: Configure a custom list of games to prioritize. If no campaigns are available for those games, it falls back to others.
-- **Device Authentication Flow**: Log in securely using Twitch's official device activation flow.
+- **Twitch Login**: Imports Twitch's Android app token, the only client Twitch currently allows to read the drop campaign directory.
 - **Discord & Webhook Notifications**: Receive notifications on Discord or custom endpoints when drops are claimed or progress updates.
 - **Clean Logging**: Beautifully formatted terminal logs with exact drop percentages, points updates, and streamer status.
 - **Ultra-lightweight Docker Image**: Built on top of Alpine Linux (minimal footprint, low resource consumption).
@@ -38,16 +38,17 @@ The easiest way to run TDropFarmer is via Docker Compose.
      "username": "your_twitch_username"
    }
    ```
-3. Start the application:
+3. Import your Twitch token:
    ```sh
-   docker-compose up -d
+   docker compose run --rm -it tdropfarmer login --config /app/config.json
    ```
-4. Authenticate your account:
-   Look at the container logs to get the Twitch activation code:
+   Open the printed URL while signed in to Twitch. After Twitch redirects, copy the full address
+   (it contains `#access_token=...`) and paste it into the terminal. For non-interactive setups,
+   pass it directly with `--token`.
+4. Start the application:
    ```sh
-   docker-compose logs tdropfarmer
+   docker compose up -d
    ```
-   Open [twitch.tv/activate](https://twitch.tv/activate), enter the code shown in the logs, and authorize the application.
 
 ---
 
@@ -69,6 +70,10 @@ go build -o tdropfarmer ./cmd/tdropfarmer
 
 ### Commands
 
+* **Log in / import a token**:
+  ```sh
+  ./tdropfarmer login --config ./config.json
+  ```
 * **Run the bot**:
   ```sh
   ./tdropfarmer run --config ./config.json
@@ -81,6 +86,33 @@ go build -o tdropfarmer ./cmd/tdropfarmer
   ```sh
   ./tdropfarmer version
   ```
+
+---
+
+## Login
+
+Since September 2026 Twitch only returns the drop campaign directory to its Android app
+client (`kd1unb4b3q4t58fwlpcbzcbnm76a8fp`). Device-flow tokens from the TV or web clients
+receive an empty campaign list, so the farmer uses the Android app token exclusively.
+
+`login` prints the implicit-grant URL. Open it while signed in to Twitch, copy the full
+redirect address (it contains `#access_token=...`) and paste it into the terminal. If the
+address bar no longer shows it, open your browser history and copy it from there.
+
+```sh
+./tdropfarmer login --config ./config.json
+```
+
+Non-interactive alternative:
+
+```sh
+./tdropfarmer login --config ./config.json --token 'https://www.twitch.tv/#access_token=...&scope=&token_type=bearer'
+```
+
+The token is stored in `data/token.json`. It grants broad access to the Twitch account, so
+keep that file private. To revoke it, send the token to
+`https://id.twitch.tv/oauth2/revoke` with `client_id=kd1unb4b3q4t58fwlpcbzcbnm76a8fp`, or
+change your Twitch password.
 
 ---
 

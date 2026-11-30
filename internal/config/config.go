@@ -2,7 +2,6 @@ package config
 
 type Config struct {
 	Account       AccountConfig      `json:"account"`
-	Auth          AuthConfig         `json:"auth"`
 	Watch         WatchConfig        `json:"watch"`
 	Features      FeatureConfig      `json:"features"`
 	Streamers     []StreamerConfig   `json:"streamers"`
@@ -14,11 +13,6 @@ type Config struct {
 
 type AccountConfig struct {
 	Username string `json:"username"`
-}
-
-type AuthConfig struct {
-	ClientID string   `json:"client_id"`
-	Scopes   []string `json:"scopes"`
 }
 
 type WatchConfig struct {

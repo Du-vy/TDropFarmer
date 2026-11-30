@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -51,8 +50,8 @@ type App struct {
 	// rotatedStreamerCooldowns is guarded by streamersMu.
 	rotatedStreamerCooldowns map[string]time.Time
 	notifier                 *notify.DiscordNotifier
-	botAvatarURL            string
-	botDisplayName          string
+	botAvatarURL             string
+	botDisplayName           string
 	// httpClient is shared by every Twitch-bound HTTP client so an optional
 	// proxy applies to all of them; chatDial does the same for the raw IRC
 	// connection (nil = direct). Both are set once at the start of Run.
@@ -250,55 +249,24 @@ func (a *App) Run(ctx context.Context) error {
 		a.logger.Info("routing all Twitch traffic through proxy", slog.String("proxy_url", proxyLabel))
 	}
 
-	flow := auth.DeviceFlow{
-		ClientID:          a.config.Auth.ClientID,
-		FallbackClientIDs: []string{auth.LegacyClientID},
-		Scopes:            a.config.Auth.Scopes,
-		HTTPClient:        httpClient,
-		Store:             a.tokenStore,
-	}
+	flow := auth.Client{HTTPClient: httpClient, Store: a.tokenStore}
 	token, validation, err := flow.ValidToken(ctx)
 	if err != nil {
 		if errors.Is(err, store.ErrTokenNotFound) {
-			a.logger.Info("no token found; starting device login flow")
-		} else {
-			a.logger.Warn("existing token could not be used; starting device login flow", slog.String("error", err.Error()))
+			return fmt.Errorf("no Twitch token found; run `tdropfarmer login` first")
 		}
-
-		token, err = flow.Login(ctx, func(prompt auth.DevicePrompt) {
-			fmt.Fprintf(os.Stdout, "Open %s and enter code %s\n", prompt.VerificationURI, prompt.UserCode)
-			fmt.Fprintf(os.Stdout, "Code expires in %s\n", prompt.ExpiresIn.Round(0))
-		})
-		if err != nil {
-			return fmt.Errorf("device login: %w", err)
-		}
-
-		_, validation, err = flow.ValidToken(ctx)
-		if err != nil {
-			return fmt.Errorf("validate login token: %w", err)
-		}
+		return fmt.Errorf("validate Twitch token: %w", err)
 	}
 	a.logger.Info("authenticated",
 		slog.String("login", validation.Login),
 		slog.String("user_id", validation.UserID),
-		slog.Int("expires_in", validation.ExpiresIn),
 	)
 	a.userID = validation.UserID
 
-	if validation.ClientID != "" && validation.ClientID != a.config.Auth.ClientID {
-		a.logger.Info("using backwards-compatible client ID from existing token",
-			slog.String("token_client_id", validation.ClientID),
-			slog.String("configured_client_id", a.config.Auth.ClientID),
-		)
-		a.config.Auth.ClientID = validation.ClientID
-	}
-
-	// TODO: the access token is captured once here and shared by every client
-	// for the lifetime of the process. If it expires or is revoked mid-run,
-	// all API calls fail until restart. A shared refreshing token source would
-	// fix this but requires re-plumbing the twitch/gql/chat clients.
+	// The Android app token is long-lived, so it is captured once here and
+	// shared by every Twitch client for the lifetime of the process.
 	helixClient := twitch.Client{
-		ClientID:    a.config.Auth.ClientID,
+		ClientID:    auth.ClientID,
 		AccessToken: token.AccessToken,
 		HTTPClient:  httpClient,
 	}
@@ -329,7 +297,7 @@ func (a *App) Run(ctx context.Context) error {
 	a.staticStreamers = streamers
 
 	gqlClient := gql.Client{
-		ClientID:    a.config.Auth.ClientID,
+		ClientID:    auth.ClientID,
 		AccessToken: token.AccessToken,
 		HTTPClient:  httpClient,
 		// Every derived client copies this struct, so the shared limiter
@@ -1210,7 +1178,6 @@ func (a *App) setCurrentFarmingCampaign(campaignID string) bool {
 	a.currentFarmingCampaign = campaignID
 	return true
 }
-
 
 func (a *App) farmingCampaignForGame(gameName string) (campaignName, campaignKey, gameImageURL string, dropList []string) {
 	a.dropsMu.RLock()

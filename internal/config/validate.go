@@ -17,9 +17,6 @@ func Validate(cfg Config) error {
 	if !validLogin(cfg.Account.Username) {
 		errs = append(errs, fmt.Errorf("account.username must be a valid Twitch login"))
 	}
-	if cfg.Auth.ClientID == "" {
-		errs = append(errs, fmt.Errorf("auth.client_id must be set"))
-	}
 	if cfg.Watch.TickSeconds < 5 {
 		errs = append(errs, fmt.Errorf("watch.tick_seconds must be at least 5"))
 	}

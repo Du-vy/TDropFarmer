@@ -3,18 +3,13 @@ package store
 import (
 	"errors"
 	"testing"
-	"time"
 )
 
 func TestTokenStoreSaveLoad(t *testing.T) {
 	store := NewTokenStore(t.TempDir())
 	want := Token{
-		AccessToken:  "access-token",
-		RefreshToken: "refresh-token",
-		TokenType:    "bearer",
-		Scopes:       []string{"user:read:email"},
-		ExpiresAt:    time.Now().Add(time.Hour).UTC().Round(time.Second),
-		ObtainedAt:   time.Now().UTC().Round(time.Second),
+		AccessToken: "access-token",
+		ClientID:    "client-id",
 	}
 
 	if err := store.Save(want); err != nil {
@@ -28,11 +23,8 @@ func TestTokenStoreSaveLoad(t *testing.T) {
 	if got.AccessToken != want.AccessToken {
 		t.Fatalf("access token = %q, want %q", got.AccessToken, want.AccessToken)
 	}
-	if got.RefreshToken != want.RefreshToken {
-		t.Fatalf("refresh token = %q, want %q", got.RefreshToken, want.RefreshToken)
-	}
-	if !got.ExpiresAt.Equal(want.ExpiresAt) {
-		t.Fatalf("expires at = %s, want %s", got.ExpiresAt, want.ExpiresAt)
+	if got.ClientID != want.ClientID {
+		t.Fatalf("client id = %q, want %q", got.ClientID, want.ClientID)
 	}
 }
 

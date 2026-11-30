@@ -1,6 +1,7 @@
 bin/
 dist/
 data/
+dataMichel/
 *.log
 config.json
 *.local.json
