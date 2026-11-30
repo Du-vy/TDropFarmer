@@ -109,6 +109,9 @@ Non-interactive alternative:
 ./tdropfarmer login --config ./config.json --token 'https://www.twitch.tv/#access_token=...&scope=&token_type=bearer'
 ```
 
+If `run` starts without a token, it prints the same login URL and instructions and exits,
+so the container logs show exactly what to do.
+
 The token is stored in `data/token.json`. It grants broad access to the Twitch account, so
 keep that file private. To revoke it, send the token to
 `https://id.twitch.tv/oauth2/revoke` with `client_id=kd1unb4b3q4t58fwlpcbzcbnm76a8fp`, or

@@ -7,15 +7,18 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/Du-vy/TDropFarmer/internal/app"
 	"github.com/Du-vy/TDropFarmer/internal/auth"
 	"github.com/Du-vy/TDropFarmer/internal/config"
 	"github.com/Du-vy/TDropFarmer/internal/logging"
+	"github.com/Du-vy/TDropFarmer/internal/netutil"
 	"github.com/Du-vy/TDropFarmer/internal/store"
 )
 
@@ -105,13 +108,17 @@ func loginCommand(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	return importTokenCommand(ctx, logSetup.Logger, store.NewTokenStore(cfg.Storage.Path), *tokenInput)
+	httpClient, err := netutil.NewHTTPClient(cfg.Network.ProxyURL, 20*time.Second)
+	if err != nil {
+		return fmt.Errorf("configure proxy: %w", err)
+	}
+	return importTokenCommand(ctx, logSetup.Logger, store.NewTokenStore(cfg.Storage.Path), httpClient, *tokenInput)
 }
 
 // importTokenCommand imports a token from Twitch's Android app implicit grant.
 // Twitch only exposes the drop campaign directory to that client.
-func importTokenCommand(ctx context.Context, logger *slog.Logger, tokenStore store.TokenStore, tokenInput string) error {
-	client := auth.Client{Store: tokenStore}
+func importTokenCommand(ctx context.Context, logger *slog.Logger, tokenStore store.TokenStore, httpClient *http.Client, tokenInput string) error {
+	client := auth.Client{HTTPClient: httpClient, Store: tokenStore}
 
 	if strings.TrimSpace(tokenInput) == "" {
 		if _, validation, err := client.ValidToken(ctx); err == nil {

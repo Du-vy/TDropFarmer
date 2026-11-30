@@ -253,9 +253,9 @@ func (a *App) Run(ctx context.Context) error {
 	token, validation, err := flow.ValidToken(ctx)
 	if err != nil {
 		if errors.Is(err, store.ErrTokenNotFound) {
-			return fmt.Errorf("no Twitch token found; run `tdropfarmer login` first")
+			return fmt.Errorf("no Twitch token found\n\n%s", twitchLoginHint())
 		}
-		return fmt.Errorf("validate Twitch token: %w", err)
+		return fmt.Errorf("validate Twitch token: %w\n\n%s", err, twitchLoginHint())
 	}
 	a.logger.Info("authenticated",
 		slog.String("login", validation.Login),
@@ -553,6 +553,16 @@ func (a *App) Run(ctx context.Context) error {
 
 	wg.Wait()
 	return runErr
+}
+
+func twitchLoginHint() string {
+	return fmt.Sprintf(
+		"Open this URL while signed in to Twitch:\n  %s\n\n"+
+			"Copy the redirected URL (it contains #access_token=...) and run:\n"+
+			"  tdropfarmer login --token \"<redirected URL>\"\n\n"+
+			"Docker: docker compose run --rm -it tdropfarmer login --config /app/config.json",
+		auth.AuthorizeURL(),
+	)
 }
 
 func (a *App) pollDrops(ctx context.Context, eng *engine.Engine, invClient inventory.Client, initialCampaignsLoaded bool) {
