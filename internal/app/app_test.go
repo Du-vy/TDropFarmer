@@ -178,7 +178,7 @@ func TestCheckAndClaimDropsRemovesClaimedGameBeforeSorting(t *testing.T) {
 				}]
 			}
 		]}}}`),
-		claimResponse: []byte(`{"claimDropRewards":{"status":"ELIGIBLE_FOR_ALL"}}`),
+		claimResponse: []byte(`{"claimDropRewards":{"status":"ELIGIBLE_FOR_ALL","isUserAccountConnected":true}}`),
 	}}
 
 	app.checkAndClaimDropsWithCampaignRefresh(context.Background(), eng, invClient, true)
@@ -1543,7 +1543,7 @@ func TestCheckAndClaimDropsDeduplicatesAlreadyClaimedDrops(t *testing.T) {
 	}
 }
 
-func TestCheckAndClaimDropsIgnoresUnconnectedGameDrops(t *testing.T) {
+func TestCheckAndClaimDropsDefersUnconnectedGameDrops(t *testing.T) {
 	app := &App{
 		config: config.Config{
 			Features: config.FeatureConfig{
@@ -1571,7 +1571,7 @@ func TestCheckAndClaimDropsIgnoresUnconnectedGameDrops(t *testing.T) {
 				}]
 			}
 		]}}}`),
-		claimResponse: []byte(`{"claimDropRewards":{"status":"ELIGIBLE_FOR_ALL"}}`),
+		claimResponse: []byte(`{"claimDropRewards":{"status":"ELIGIBLE_FOR_ALL","isUserAccountConnected":true}}`),
 		claimCalls:    &claimCalls,
 	}}
 
@@ -1580,12 +1580,12 @@ func TestCheckAndClaimDropsIgnoresUnconnectedGameDrops(t *testing.T) {
 	if claimCalls != 0 {
 		t.Fatalf("expected 0 claim calls for unconnected game drop, got %d", claimCalls)
 	}
-	if !app.isDropInstanceClaimed("instance-unconnected-1") {
-		t.Fatal("expected instance-unconnected-1 to be marked in claimedInstances map to avoid retrying")
+	if app.isDropInstanceClaimed("instance-unconnected-1") {
+		t.Fatal("expected instance-unconnected-1 to stay claimable so it can be claimed after linking")
 	}
 }
 
-func TestCheckAndClaimDropsHandlesAccountNotConnectedError(t *testing.T) {
+func TestCheckAndClaimDropsDefersEligibleUnlinkedClaim(t *testing.T) {
 	app := &App{
 		config: config.Config{
 			Features: config.FeatureConfig{
@@ -1602,22 +1602,75 @@ func TestCheckAndClaimDropsHandlesAccountNotConnectedError(t *testing.T) {
 	invClient := inventory.Client{Client: claimFlowGQLClient{
 		inventoryResponse: []byte(`{"currentUser":{"inventory":{"dropCampaignsInProgress":[
 			{
-				"id":"failed-campaign",
-				"name":"Failed Campaign",
-				"game":{"name":"NewUnconnectedGame"},
+				"id":"pending-campaign",
+				"name":"Pending Campaign",
+				"game":{"name":"PendingGame"},
 				"timeBasedDrops":[{
-					"id":"failed-drop",
-					"name":"Failed Reward",
+					"id":"pending-drop",
+					"name":"Pending Reward",
 					"requiredMinutesWatched":60,
-					"self":{"currentMinutesWatched":60,"hasPreconditionsMet":true,"dropInstanceID":"instance-fail-1","isClaimed":false}
+					"self":{"currentMinutesWatched":60,"hasPreconditionsMet":true,"dropInstanceID":"instance-pending-1","isClaimed":false}
 				}]
 			}
 		]}}}`),
-		claimResponse: []byte(`{"claimDropRewards":{"status":"ACCOUNT_NOT_CONNECTED"}}`),
+		claimResponse: []byte(`{"claimDropRewards":{"status":"ELIGIBLE_FOR_ALL","isUserAccountConnected":false}}`),
 		claimCalls:    &claimCalls,
 	}}
 
-	// First poll: attempts claim, Twitch returns ACCOUNT_NOT_CONNECTED, game is marked unconnected.
+	app.checkAndClaimDropsWithCampaignRefresh(context.Background(), eng, invClient, false)
+
+	if claimCalls != 1 {
+		t.Fatalf("expected 1 claim call, got %d", claimCalls)
+	}
+	if !app.isGameUnconnected("PendingGame") {
+		t.Fatal("expected PendingGame to be marked unconnected while the claim is pending")
+	}
+	if app.isDropInstanceClaimed("instance-pending-1") {
+		t.Fatal("expected instance-pending-1 to stay claimable until the account is linked")
+	}
+
+	// While the game remains unlinked, the claim is deferred instead of retried.
+	app.checkAndClaimDropsWithCampaignRefresh(context.Background(), eng, invClient, false)
+	if claimCalls != 1 {
+		t.Fatalf("expected claimCalls to remain 1 on second poll, got %d", claimCalls)
+	}
+}
+
+func TestCheckAndClaimDropsRetriesPendingClaimAfterLinking(t *testing.T) {
+	app := &App{
+		config: config.Config{
+			Features: config.FeatureConfig{
+				ClaimDrops: config.Bool(true),
+			},
+		},
+		logger:           slog.New(slog.NewTextHandler(io.Discard, nil)),
+		unconnectedGames: make(map[string]bool),
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	eng := engine.New(app.config, nil, logger)
+
+	inventoryResponse := []byte(`{"currentUser":{"inventory":{"dropCampaignsInProgress":[
+		{
+			"id":"failed-campaign",
+			"name":"Failed Campaign",
+			"game":{"name":"NewUnconnectedGame"},
+			"timeBasedDrops":[{
+				"id":"failed-drop",
+				"name":"Failed Reward",
+				"requiredMinutesWatched":60,
+				"self":{"currentMinutesWatched":60,"hasPreconditionsMet":true,"dropInstanceID":"instance-fail-1","isClaimed":false}
+			}]
+		}
+	]}}}`)
+
+	var claimCalls int
+	invClient := inventory.Client{Client: claimFlowGQLClient{
+		inventoryResponse: inventoryResponse,
+		claimResponse:     []byte(`{"claimDropRewards":{"status":"ACCOUNT_NOT_CONNECTED"}}`),
+		claimCalls:        &claimCalls,
+	}}
+
+	// First poll: Twitch rejects the claim because the account is not linked.
 	app.checkAndClaimDropsWithCampaignRefresh(context.Background(), eng, invClient, false)
 
 	if claimCalls != 1 {
@@ -1626,15 +1679,29 @@ func TestCheckAndClaimDropsHandlesAccountNotConnectedError(t *testing.T) {
 	if !app.isGameUnconnected("NewUnconnectedGame") {
 		t.Fatal("expected NewUnconnectedGame to be marked unconnected after error")
 	}
-	if !app.isDropInstanceClaimed("instance-fail-1") {
-		t.Fatal("expected instance-fail-1 to be marked in claimedInstances map")
+	if app.isDropInstanceClaimed("instance-fail-1") {
+		t.Fatal("expected instance-fail-1 to stay claimable so it can be claimed after linking")
 	}
 
-	// Second poll: game is now known to be unconnected; ClaimDrop must NOT be called again.
+	// Second poll: game is still unlinked; ClaimDrop must NOT be called again.
 	app.checkAndClaimDropsWithCampaignRefresh(context.Background(), eng, invClient, false)
-
 	if claimCalls != 1 {
 		t.Fatalf("expected claimCalls to remain 1 on second poll, got %d", claimCalls)
 	}
-}
 
+	// After linking, the next poll retries and records the successful claim.
+	app.markGameConnected("NewUnconnectedGame")
+	linkedClient := inventory.Client{Client: claimFlowGQLClient{
+		inventoryResponse: inventoryResponse,
+		claimResponse:     []byte(`{"claimDropRewards":{"status":"ELIGIBLE_FOR_ALL","isUserAccountConnected":true}}`),
+		claimCalls:        &claimCalls,
+	}}
+	app.checkAndClaimDropsWithCampaignRefresh(context.Background(), eng, linkedClient, false)
+
+	if claimCalls != 2 {
+		t.Fatalf("expected 2 claim calls after linking, got %d", claimCalls)
+	}
+	if !app.isDropInstanceClaimed("instance-fail-1") {
+		t.Fatal("expected instance-fail-1 to be marked claimed after linking")
+	}
+}

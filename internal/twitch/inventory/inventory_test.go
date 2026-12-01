@@ -281,7 +281,7 @@ func TestGetActiveCampaignGamesSkipsUncompletableDropEntries(t *testing.T) {
 }
 
 func TestClaimDropSuccess(t *testing.T) {
-	mockResponse := `{"claimDropRewards":{"status":"ELIGIBLE_FOR_ALL"}}`
+	mockResponse := `{"claimDropRewards":{"status":"ELIGIBLE_FOR_ALL","isUserAccountConnected":true}}`
 	client := &recordingGQLClient{
 		response: gql.Response{
 			Data: json.RawMessage(mockResponse),
@@ -323,7 +323,7 @@ func TestClaimDropFailed(t *testing.T) {
 }
 
 func TestClaimDropAccountNotConnected(t *testing.T) {
-	for _, status := range []string{"ACCOUNT_NOT_CONNECTED", "NOT_ELIGIBLE", "PRECONDITIONS_NOT_MET", "ACCOUNT_LINK_REQUIRED"} {
+	for _, status := range []string{"ACCOUNT_NOT_CONNECTED", "ACCOUNT_LINK_REQUIRED", "DROP_INSTANCE_ACCOUNT_NOT_CONNECTED"} {
 		mockResponse := fmt.Sprintf(`{"claimDropRewards":{"status":"%s"}}`, status)
 		client := &recordingGQLClient{
 			response: gql.Response{
@@ -338,6 +338,50 @@ func TestClaimDropAccountNotConnected(t *testing.T) {
 		}
 		if !errors.Is(err, ErrAccountNotConnected) {
 			t.Fatalf("status %s: expected ErrAccountNotConnected, got %v", status, err)
+		}
+		if success {
+			t.Errorf("status %s: expected success to be false", status)
+		}
+	}
+}
+
+func TestClaimDropEligibleWithoutLinkedAccount(t *testing.T) {
+	mockResponse := `{"claimDropRewards":{"status":"ELIGIBLE_FOR_ALL","isUserAccountConnected":false}}`
+	client := &recordingGQLClient{
+		response: gql.Response{
+			Data: json.RawMessage(mockResponse),
+		},
+	}
+	inventoryClient := Client{Client: client}
+
+	success, err := inventoryClient.ClaimDrop(context.Background(), "instance-unconnected")
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	if !errors.Is(err, ErrAccountLinkRequired) {
+		t.Fatalf("expected ErrAccountLinkRequired, got %v", err)
+	}
+	if success {
+		t.Error("expected success to be false")
+	}
+}
+
+func TestClaimDropGenericFailureIsNotAccountLinkError(t *testing.T) {
+	for _, status := range []string{"NOT_ELIGIBLE", "PRECONDITIONS_NOT_MET"} {
+		mockResponse := fmt.Sprintf(`{"claimDropRewards":{"status":"%s"}}`, status)
+		client := &recordingGQLClient{
+			response: gql.Response{
+				Data: json.RawMessage(mockResponse),
+			},
+		}
+		inventoryClient := Client{Client: client}
+
+		success, err := inventoryClient.ClaimDrop(context.Background(), "instance-2")
+		if err == nil {
+			t.Fatalf("status %s: expected error, got nil", status)
+		}
+		if errors.Is(err, ErrAccountNotConnected) || errors.Is(err, ErrAccountLinkRequired) {
+			t.Fatalf("status %s: expected generic error, got %v", status, err)
 		}
 		if success {
 			t.Errorf("status %s: expected success to be false", status)

@@ -231,7 +231,8 @@ func (c Client) ClaimDrop(ctx context.Context, dropInstanceID string) (bool, err
 
 	var data struct {
 		ClaimDropRewards *struct {
-			Status string `json:"status"`
+			Status                 string `json:"status"`
+			IsUserAccountConnected bool   `json:"isUserAccountConnected"`
 		} `json:"claimDropRewards"`
 	}
 	if err := json.Unmarshal(response.Data, &data); err != nil {
@@ -244,13 +245,22 @@ func (c Client) ClaimDrop(ctx context.Context, dropInstanceID string) (bool, err
 
 	status := data.ClaimDropRewards.Status
 	if status == "ELIGIBLE_FOR_ALL" {
+		// Twitch reports ELIGIBLE_FOR_ALL even when the game account is not
+		// linked, but the drop stays unclaimed in that case. Treat it as a
+		// deferred claim so callers do not record a reward that was not
+		// actually claimed.
+		if !data.ClaimDropRewards.IsUserAccountConnected {
+			return false, fmt.Errorf("%w: %s", ErrAccountLinkRequired, status)
+		}
 		return true, nil
 	}
 	if status == "DROP_INSTANCE_ALREADY_CLAIMED" {
 		return false, nil
 	}
-	// Twitch now requires the game account to be connected before claiming.
-	// Return a distinguishable error so callers can suppress retries.
+	// Explicit account-link statuses mean the claim cannot complete until
+	// the game account is connected. Other failures are reported as-is so a
+	// transient or campaign-specific error is not mistaken for a missing
+	// account link.
 	if isAccountNotConnectedStatus(status) {
 		return false, fmt.Errorf("%w: %s", ErrAccountNotConnected, status)
 	}
@@ -258,16 +268,19 @@ func (c Client) ClaimDrop(ctx context.Context, dropInstanceID string) (bool, err
 	return false, fmt.Errorf("claim drop failed with status: %s", status)
 }
 
-// ErrAccountNotConnected is returned by ClaimDrop when the user's game
-// account is not linked on Twitch. Callers can use errors.Is to suppress
-// retries for the affected game.
+// ErrAccountNotConnected is returned by ClaimDrop when Twitch explicitly
+// reports that the user's game account is not linked. Callers can use
+// errors.Is to suppress repeated claims for the affected game.
 var ErrAccountNotConnected = errors.New("game account not connected")
+
+// ErrAccountLinkRequired is returned by ClaimDrop when Twitch marks the drop
+// as eligible but leaves it unclaimed because the game account is not linked
+// (isUserAccountConnected=false). The drop becomes claimable after linking.
+var ErrAccountLinkRequired = errors.New("game account link required to claim drop")
 
 func isAccountNotConnectedStatus(status string) bool {
 	switch status {
 	case "ACCOUNT_NOT_CONNECTED",
-		"NOT_ELIGIBLE",
-		"PRECONDITIONS_NOT_MET",
 		"ACCOUNT_LINK_REQUIRED",
 		"DROP_INSTANCE_ACCOUNT_NOT_CONNECTED":
 		return true

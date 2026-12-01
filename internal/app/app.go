@@ -624,13 +624,12 @@ func (a *App) checkAndClaimDropsWithCampaignRefresh(ctx context.Context, eng *en
 			drops[i].IsEarnable = false
 			drops[i].IsClaimable = false
 			if drop.IsClaimable {
-				a.logger.Info("ignoring claimable drop for unconnected game",
+				a.logger.Info("leaving claimable drop pending for unconnected game; it will be retried after linking",
 					slog.String("id", drop.ID),
 					slog.String("game", drop.GameName),
 					slog.String("name", drop.Name),
 					slog.String("instance_id", drop.DropInstanceID),
 				)
-				a.markDropInstanceClaimed(drop.DropInstanceID)
 			}
 			continue
 		}
@@ -681,15 +680,15 @@ func (a *App) checkAndClaimDropsWithCampaignRefresh(ctx context.Context, eng *en
 			}
 
 			success, err := invClient.ClaimDrop(ctx, drop.DropInstanceID)
-			a.markDropInstanceClaimed(drop.DropInstanceID)
 			if err != nil {
-				if errors.Is(err, inventory.ErrAccountNotConnected) {
+				if errors.Is(err, inventory.ErrAccountNotConnected) || errors.Is(err, inventory.ErrAccountLinkRequired) {
 					a.markGameUnconnected(drop.GameName)
 					refreshActiveGames = true
-					a.logger.Warn("claim drop failed: game account not connected; ignoring game drops",
+					a.logger.Warn("claim drop pending: game account not linked",
 						slog.String("id", drop.ID),
 						slog.String("game", drop.GameName),
 						slog.String("name", drop.Name),
+						slog.String("instance_id", drop.DropInstanceID),
 						slog.String("error", err.Error()),
 					)
 					drops[i].IsClaimable = false
@@ -703,6 +702,7 @@ func (a *App) checkAndClaimDropsWithCampaignRefresh(ctx context.Context, eng *en
 				)
 				continue
 			}
+			a.markDropInstanceClaimed(drop.DropInstanceID)
 			if success {
 				refreshActiveGames = true
 				drops[i].IsClaimed = true
@@ -726,7 +726,7 @@ func (a *App) checkAndClaimDropsWithCampaignRefresh(ctx context.Context, eng *en
 				drops[i].IsClaimable = false
 				drops[i].IsEarnable = false
 				drop = drops[i]
-				a.logger.Info("drop already claimed or requires account link",
+				a.logger.Info("drop already claimed",
 					slog.String("id", drop.ID),
 					slog.String("name", drop.Name),
 					slog.String("instance_id", drop.DropInstanceID),

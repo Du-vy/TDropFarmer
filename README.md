@@ -16,6 +16,12 @@ Designed for performance and safety, it runs as a native CLI binary or within a 
 - **Clean Logging**: Beautifully formatted terminal logs with exact drop percentages, points updates, and streamer status.
 - **Ultra-lightweight Docker Image**: Built on top of Alpine Linux (minimal footprint, low resource consumption).
 
+> **Game account linking:** TDropFarmer only farms campaigns whose game account is
+> linked to Twitch. Twitch still counts watch time for unlinked campaigns, but the
+> claim stays pending (`isUserAccountConnected=false`) until the account is linked,
+> so farming them would not produce a deliverable reward. Completed drops from an
+> unlinked game are left claimable and are retried after the account is linked.
+
 ---
 
 ## Quick Start (with Docker & Docker Compose)
